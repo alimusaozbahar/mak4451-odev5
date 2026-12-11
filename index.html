@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAK4451 Ödev 5 - Senaryo B: Obje Sayma</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f6f9; color: #222; margin: 0; padding: 20px; }
+    .container { max-width: 1000px; margin: auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    h1 { margin-top: 0; color: #1a365d; font-size: 22px; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    label { font-weight: bold; font-size: 13px; display: block; margin-bottom: 5px; }
+    input[type="password"], input[type="number"], input[type="file"] { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    .slider-row { grid-column: span 2; }
+    button { background: #2563eb; color: #fff; border: none; padding: 12px 20px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-top: 10px; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .canvases { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 20px; }
+    .canvas-box { text-align: center; background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    canvas { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid #cbd5e1; }
+    .results { margin-top: 20px; padding: 20px; border-radius: 10px; background: #f1f5f9; display: none; }
+    .badge { display: inline-block; padding: 8px 18px; font-size: 20px; font-weight: bold; border-radius: 8px; color: #fff; }
+    .ok { background: #16a34a; }
+    .nok { background: #dc2626; }
+    .grid-res { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 15px; }
+    .card { background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .card h3 { margin: 0 0 8px 0; font-size: 14px; color: #64748b; }
+    .card p { margin: 0; font-size: 18px; font-weight: bold; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>MAK4451 · Senaryo B: Su Şişesi Kapağı Sayma Uygulaması</h1>
+  <div class="controls">
+    <div>
+      <label for="apiKey">Gemini API Anahtarı (Çalışma Anında Girilir):</label>
+      <input type="password" id="apiKey" placeholder="AIzaSy..." />
+    </div>
+    <div>
+      <label for="expectedCount">Beklenen Kapak Adedi (Hedef):</label>
+      <input type="number" id="expectedCount" value="10" min="1" />
+    </div>
+    <div>
+      <label for="imageInput">Test Fotoğrafı Yükle:</label>
+      <input type="file" id="imageInput" accept="image/*" />
+    </div>
+    <div>
+      <label for="threshold">Eşik Değeri (Threshold): <span id="threshVal">130</span></label>
+      <input type="range" id="threshold" min="40" max="220" value="130" oninput="document.getElementById('threshVal').innerText = this.value" />
+    </div>
+    <div class="slider-row">
+      <button id="analyzeBtn" onclick="runAnalysis()">Fotoğrafı Analiz Et (Klasik Gİ + Gemini API)</button>
+    </div>
+  </div>
+
+  <div class="canvases">
+    <div class="canvas-box">
+      <strong>1. Yüklenen Orijinal Görüntü & Tespitler</strong><br><br>
+      <canvas id="origCanvas"></canvas>
+    </div>
+    <div class="canvas-box">
+      <strong>2. Ön İşleme & Eşikleme (İkili Görüntü)</strong><br><br>
+      <canvas id="binCanvas"></canvas>
+    </div>
+  </div>
+
+  <div class="results" id="resultPanel">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2 style="margin:0;">Kalite Kontrol Kararı:</h2>
+      <span id="decisionBadge" class="badge">OK</span>
+    </div>
+    <div class="grid-res">
+      <div class="card">
+        <h3>Klasik Görüntü İşleme Sayımı</h3>
+        <p id="cvCountText">-</p>
+      </div>
+      <div class="card">
+        <h3>Gemini API (İkinci Görüş)</h3>
+        <p id="aiCountText">-</p>
+      </div>
+      <div class="card">
+        <h3>Hedefle Fark & Yöntem Uyumu</h3>
+        <p id="diffText">-</p>
+      </div>
+    </div>
+    <p id="aiNote" style="margin-top:12px; font-size:14px; color:#334155;"></p>
+  </div>
+</div>
+
+<script>
+  let loadedImg = null;
+  let currentBase64 = "";
+  let currentMime = "image/jpeg";
+
+  document.getElementById("imageInput").addEventListener("change", function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    currentMime = file.type || "image/jpeg";
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      currentBase64 = ev.target.result.split(",")[1];
+      const img = new Image();
+      img.onload = function() {
+        loadedImg = img;
+        drawOriginal();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function drawOriginal() {
+    const origCanvas = document.getElementById("origCanvas");
+    const maxW = 500;
+    const scale = Math.min(1, maxW / loadedImg.width);
+    origCanvas.width = Math.round(loadedImg.width * scale);
+    origCanvas.height = Math.round(loadedImg.height * scale);
+    const ctx = origCanvas.getContext("2d");
+    ctx.drawImage(loadedImg, 0, 0, origCanvas.width, origCanvas.height);
+  }
+
+  function classicCount() {
+    drawOriginal();
+    const origCanvas = document.getElementById("origCanvas");
+    const binCanvas = document.getElementById("binCanvas");
+    const w = origCanvas.width;
+    const h = origCanvas.height;
+    binCanvas.width = w;
+    binCanvas.height = h;
+
+    const origCtx = origCanvas.getContext("2d");
+    const binCtx = binCanvas.getContext("2d");
+    const imgData = origCtx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const thresh = parseInt(document.getElementById("threshold").value, 10);
+
+    // 1. Gri tonlama ve 2. Eşikleme (Beyaz zemin üzerindeki koyu kapakları ayırma)
+    const binary = new Uint8Array(w * h);
+    const binImgData = binCtx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const r = data[i * 4];
+      const g = data[i * 4 + 1];
+      const b = data[i * 4 + 2];
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+      const isObj = gray < thresh ? 1 : 0;
+      binary[i] = isObj;
+      const val = isObj ? 255 : 0;
+      binImgData.data[i * 4] = val;
+      binImgData.data[i * 4 + 1] = val;
+      binImgData.data[i * 4 + 2] = val;
+      binImgData.data[i * 4 + 3] = 255;
+    }
+    binCtx.putImageData(binImgData, 0, 0);
+
+    // 3. Bağlantılı Bileşen Analizi (Connected Components - BFS)
+    const visited = new Uint8Array(w * h);
+    const minArea = Math.max(80, Math.round((w * h) * 0.0015)); // Gürültü filtresi
+    let objects = [];
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (binary[idx] === 1 && !visited[idx]) {
+          let queue = [idx];
+          visited[idx] = 1;
+          let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+
+          while (queue.length > 0) {
+            const curr = queue.pop();
+            const cx = curr % w;
+            const cy = Math.floor(curr / w);
+            area++;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+
+            const neighbors = [curr - 1, curr + 1, curr - w, curr + w];
+            for (let n of neighbors) {
+              if (n >= 0 && n < w * h && binary[n] === 1 && !visited[n]) {
+                const nx = n % w;
+                if (Math.abs(nx - cx) <= 1) {
+                  visited[n] = 1;
+                  queue.push(n);
+                }
+              }
+            }
+          }
+
+          if (area >= minArea) {
+            objects.push({ minX, minY, maxX, maxY, area });
+          }
+        }
+      }
+    }
+
+    // Tespit edilen nesneleri kutu içine al
+    origCtx.strokeStyle = "#22c55e";
+    origCtx.lineWidth = 2;
+    origCtx.font = "bold 14px Arial";
+    origCtx.fillStyle = "#ef4444";
+    objects.forEach((obj, index) => {
+      origCtx.strokeRect(obj.minX, obj.minY, obj.maxX - obj.minX, obj.maxY - obj.minY);
+      origCtx.fillText("#" + (index + 1), obj.minX, Math.max(15, obj.minY - 4));
+    });
+
+    return objects.length;
+  }
+
+  async function askGemini(apiKey) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const prompt = "Bu fotoğraftaki beyaz zemin üzerinde duran su şişesi kapaklarını dikkatlice say. Sadece şu JSON formatında yanıt ver: {\"adet\": 10, \"aciklama\": \"Kısa gözlem\"}";
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: currentMime, data: currentBase64 } }
+          ]
+        }]
+      })
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error("API Hatası: " + response.status + " - " + errText);
+    }
+
+    const result = await response.json();
+    const rawText = result.candidates[0].content.parts[0].text;
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      return JSON.parse(jsonMatch[0]);
+    }
+    return { adet: -1, aciklama: rawText };
+  }
+
+  async function runAnalysis() {
+    if (!loadedImg) { alert("Lütfen önce bir fotoğraf yükleyin!"); return; }
+    const apiKey = document.getElementById("apiKey").value.trim();
+    if (!apiKey) { alert("Lütfen Gemini API anahtarınızı girin!"); return; }
+
+    const btn = document.getElementById("analyzeBtn");
+    btn.disabled = true;
+    btn.innerText = "Analiz ediliyor, lütfen bekleyin...";
+
+    try {
+      const expected = parseInt(document.getElementById("expectedCount").value, 10);
+      const cvCount = classicCount();
+      const aiRes = await askGemini(apiKey);
+      const aiCount = aiRes.adet;
+
+      const isOk = (cvCount === expected && aiCount === expected);
+      const badge = document.getElementById("decisionBadge");
+      badge.innerText = isOk ? "OK (HATASIZ)" : "NOK (HATALI)";
+      badge.className = "badge " + (isOk ? "ok" : "nok");
+
+      document.getElementById("cvCountText").innerText = cvCount + " adet";
+      document.getElementById("aiCountText").innerText = (aiCount >= 0 ? aiCount + " adet" : "Okunamadı");
+
+      const diffCv = cvCount - expected;
+      const diffStr = (diffCv === 0 ? "Tam eşleşme (Fark: 0)" : `Hedefle fark: ${diffCv > 0 ? "+" + diffCv : diffCv}`);
+      const syncStr = (cvCount === aiCount ? "İki yöntem uyumlu" : "Yöntemler farklı saydı!");
+      document.getElementById("diffText").innerText = `${diffStr} | ${syncStr}`;
+      document.getElementById("aiNote").innerText = "Gemini Gözlemi: " + (aiRes.aciklama || "");
+
+      document.getElementById("resultPanel").style.display = "block";
+    } catch (err) {
+      alert("Hata oluştu: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerText = "Fotoğrafı Analiz Et (Klasik Gİ + Gemini API)";
+    }
+  }
+</script>
+</body>
+</html>
